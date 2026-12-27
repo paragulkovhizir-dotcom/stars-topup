@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Пополнение Stars</title>
-    <script src="https://telegram.org"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -87,8 +86,9 @@
       margin-top: 12px;
       font-size: 13px;
       text-align: center;
-      color: #9aa3b2;
+      color: #ffb74d;
       min-height: 18px;
+      word-break: break-word;
     }
   </style>
 </head>
@@ -100,7 +100,7 @@
     </div>
 
     <label for="amount">Количество звёзд (от 1 до 10 000)</label>
-    <input id="amount" type="number" min="1" max="10000" value="50" inputmode="numeric" />
+    <input id="amount" type="number" min="1" max="10000" value="1" inputmode="numeric" />
 
     <div class="chips">
       <button class="chip" type="button" data-add="50">+50</button>
@@ -115,69 +115,89 @@
   </div>
 
   <script>
-    const tg = window.Telegram.WebApp;
-    tg.ready();
-    tg.expand();
-
     const amountInput = document.getElementById("amount");
     const balanceEl = document.getElementById("balance");
     const payBtn = document.getElementById("payBtn");
     const statusEl = document.getElementById("status");
 
-    async function loadBalance() {
-      try {
-        const res = await fetch("/api/balance?initData=" + encodeURIComponent(tg.initData));
-        if (!res.ok) return;
-        const data = await res.json();
-        balanceEl.textContent = data.balance + " ⭐";
-      } catch (e) {}
-    }
-
-    document.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const current = parseInt(amountInput.value || "0", 10);
-        const add = parseInt(btn.dataset.add, 10);
-        amountInput.value = Math.min(10000, current + add);
-      });
-    });
-
-    payBtn.addEventListener("click", async () => {
-      const amount = parseInt(amountInput.value, 10);
-      if (!amount || amount < 1 || amount > 10000) {
-        statusEl.textContent = "Введите целое число от 1 до 10 000";
-        return;
+    function startApp() {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (tg) {
+        tg.ready();
+        tg.expand();
+      } else {
+        statusEl.textContent = "Скрипт Telegram не загрузился";
       }
-      payBtn.disabled = true;
-      payBtn.textContent = "Обработка...";
-      statusEl.textContent = "";
-      try {
-        const res = await fetch("/api/stars-invoice", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ amount, initData: tg.initData }),
+
+      async function loadBalance() {
+        if (!tg || !tg.initData) return;
+        try {
+          const res = await fetch("/api/balance?initData=" + encodeURIComponent(tg.initData));
+          if (!res.ok) return;
+          const data = await res.json();
+          balanceEl.textContent = data.balance + " ⭐";
+        } catch (e) {}
+      }
+
+      document.querySelectorAll(".chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const current = parseInt(amountInput.value || "0", 10);
+          const add = parseInt(btn.dataset.add, 10);
+          amountInput.value = Math.min(10000, current + add);
         });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.detail || "Ошибка создания счёта");
+      });
+
+      payBtn.addEventListener("click", async () => {
+        if (!tg || !tg.initData) {
+          statusEl.textContent = "Открой окно через кнопку меню в боте";
+          return;
         }
-        tg.openInvoice(data.invoiceLink, (status) => {
+        const amount = parseInt(amountInput.value, 10);
+        if (!amount || amount < 1 || amount > 10000) {
+          statusEl.textContent = "Введите целое число от 1 до 10 000";
+          return;
+        }
+        payBtn.disabled = true;
+        payBtn.textContent = "Обработка...";
+        statusEl.textContent = "Создаю счёт...";
+        try {
+          const res = await fetch("/api/stars-invoice", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ amount, initData: tg.initData }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.detail || "Ошибка сервера " + res.status);
+          }
+          statusEl.textContent = "";
+          tg.openInvoice(data.invoiceLink, (status) => {
+            payBtn.disabled = false;
+            payBtn.textContent = "Пополнить";
+            if (status === "paid") {
+              statusEl.textContent = "Оплата прошла!";
+              setTimeout(loadBalance, 1000);
+            } else if (status === "cancelled") {
+              statusEl.textContent = "Оплата отменена";
+            }
+          });
+        } catch (err) {
           payBtn.disabled = false;
           payBtn.textContent = "Пополнить";
-          if (status === "paid") {
-            statusEl.textContent = "Оплата прошла!";
-            setTimeout(loadBalance, 1000);
-          } else if (status === "cancelled") {
-            statusEl.textContent = "Оплата отменена";
-          }
-        });
-      } catch (err) {
-        payBtn.disabled = false;
-        payBtn.textContent = "Пополнить";
-        statusEl.textContent = err.message;
-      }
-    });
+          statusEl.textContent = err.message;
+        }
+      });
 
-    loadBalance();
+      loadBalance();
+    }
+
+    const sdk = document.createElement("script");
+    sdk.src = "https:/" + "/telegram.org" + "/js/telegram-web-app.js";
+    sdk.onload = startApp;
+    sdk.onerror = () => {
+      statusEl.textContent = "Не удалось загрузить Telegram WebApp SDK";
+    };
+    document.head.appendChild(sdk);
   </script>
 </body>
 </html>
