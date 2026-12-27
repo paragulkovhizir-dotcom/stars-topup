@@ -18,9 +18,12 @@ from db import credit_stars
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 OWNER_USERNAME = "@manage_omut"
+INVOICE_TIMEOUT_SECONDS = 300  # 5 минут
 
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
+
+PENDING_INVOICES: dict[tuple[int, str, str], tuple[int, asyncio.Task]] = {}
 
 WELCOME_TEXT = (
     "⭕ <b>Добро пожаловать в официального бота OmutopDLC</b>\n\n"
@@ -93,9 +96,7 @@ TARIFFS = {
     "month": ("Месяц", 350),
     "3months": ("3 месяца", 600),
     "forever": ("Навсегда", 800),
-    "test": ("Тест", 1),
 }
-
 
 
 def back_row(target: str) -> list[InlineKeyboardButton]:
@@ -150,6 +151,25 @@ def confirm_keyboard(plat: str, code: str, stars: int) -> InlineKeyboardMarkup:
             back_row(f"plat:{plat}"),
         ]
     )
+
+
+async def expire_invoice_after_timeout(
+    key: tuple[int, str, str],
+    chat_id: int,
+    message_id: int,
+) -> None:
+    try:
+        await asyncio.sleep(INVOICE_TIMEOUT_SECONDS)
+        current = PENDING_INVOICES.get(key)
+        if not current or current[0] != message_id:
+            return
+        PENDING_INVOICES.pop(key, None)
+        try:
+            await bot.delete_message(chat_id=chat_id, message_id=message_id)
+        except Exception:
+            pass
+    except asyncio.CancelledError:
+        pass
 
 
 async def show_screen(
@@ -216,7 +236,8 @@ async def cb_confirm(call: CallbackQuery):
         "🧾 <b>Подтверждение оплаты</b>\n\n"
         f"• Товар: <b>{PLATFORMS[plat]['title']}</b>\n"
         f"• Срок подписки: <b>{label}</b>\n"
-        f"• К оплате: <b>{stars} ⭐</b>\n\n"
+        f"• К оплате: <b>{stars} ⭐</b>\n"
+        "• Время на оплату: <b>5 минут</b> (после этого счёт сгорит)\n\n"
         "Нажми кнопку ниже, чтобы открыть счёт в Telegram Stars."
     )
     await show_screen(call, text, confirm_keyboard(plat, code, stars))
@@ -228,26 +249,55 @@ async def cb_invoice(call: CallbackQuery):
     if plat not in PLATFORMS or code not in TARIFFS:
         await call.answer("Тариф не найден", show_alert=True)
         return
+
+    user_id = call.from_user.id
+    key = (user_id, plat, code)
+    old = PENDING_INVOICES.pop(key, None)
+    if old:
+        old_msg_id, old_task = old
+        old_task.cancel()
+        try:
+            await bot.delete_message(chat_id=call.message.chat.id, message_id=old_msg_id)
+        except Exception:
+            pass
+
     label, stars = TARIFFS[code]
     pay_kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=f"Оплатить {stars} ⭐", pay=True)]
         ]
     )
-    await call.message.answer_invoice(
+    invoice_msg = await call.message.answer_invoice(
         title=f"OmutopDLC — {label}",
-        description=f"{PLATFORMS[plat]['title']} • подписка «{label}» за {stars} Stars",
-        payload=f"order:{call.from_user.id}:{plat}:{code}",
+        description=(
+            f"{PLATFORMS[plat]['title']} • подписка «{label}» за {stars} Stars. "
+            "Счёт действует 5 минут."
+        ),
+        payload=f"order:{user_id}:{plat}:{code}",
         provider_token="",
         currency="XTR",
-        prices=[LabeledPrice(label=f"{label}", amount=stars)],
+        prices=[LabeledPrice(label=label, amount=stars)],
         reply_markup=pay_kb,
     )
-    await call.answer()
+    task = asyncio.create_task(
+        expire_invoice_after_timeout(key, call.message.chat.id, invoice_msg.message_id)
+    )
+    PENDING_INVOICES[key] = (invoice_msg.message_id, task)
+    await call.answer("Счёт создан — на оплату 5 минут")
 
 
 @dp.pre_checkout_query()
 async def on_pre_checkout(query: PreCheckoutQuery):
+    parts = query.invoice_payload.split(":")
+    if len(parts) == 4 and parts[0] == "order":
+        _, user_id_str, plat, code = parts
+        key = (int(user_id_str), plat, code)
+        if key not in PENDING_INVOICES:
+            await query.answer(
+                ok=False,
+                error_message="Время на оплату (5 минут) истекло. Создайте новый счёт.",
+            )
+            return
     await query.answer(ok=True)
 
 
@@ -265,46 +315,9 @@ async def on_paid(message: Message):
     if plat not in PLATFORMS or code not in TARIFFS:
         return
 
-    label, stars = TARIFFS[code]
-    is_new = credit_stars(int(user_id_str), stars, pay.telegram_payment_charge_id)
-    if not is_new:
-        return
-
-    receipt_text = (
-        "✅ <b>Оплата товара прошла успешно!</b>\n\n"
-        f"• Товар: <b>{PLATFORMS[plat]['title']}</b>\n"
-        f"• Срок подписки: <b>{label}</b>\n"
-        f"• Оплачено: <b>{stars} ⭐</b>\n\n"
-        f"📩 Для получения ключа и файлов напиши в Telegram: {OWNER_USERNAME}\n"
-        "Укажи в сообщении выбранную версию и срок подписки."
-    )
-    await message.answer(
-        receipt_text,
-        reply_markup=main_keyboard(),
-        parse_mode="HTML",
-    )
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    await bot.delete_webhook(drop_pending_updates=False)
-    task = asyncio.create_task(
-        dp.start_polling(
-            bot,
-            handle_signals=False,
-            allowed_updates=["message", "callback_query", "pre_checkout_query"],
-        )
-    )
-    try:
-        yield
-    finally:
-        task.cancel()
-        await bot.session.close()
-
-
-app = FastAPI(lifespan=lifespan)
-
-
-@app.get("/")
-async def health():
-    return {"status": "ok"}
+    key = (int(user_id_str), plat, code)
+    pending = PENDING_INVOICES.pop(key, None)
+    if pending:
+        inv_msg_id, inv_task = pending
+        inv_task.cancel()
+        try:
