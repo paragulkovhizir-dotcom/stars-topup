@@ -93,7 +93,9 @@ TARIFFS = {
     "month": ("Месяц", 350),
     "3months": ("3 месяца", 600),
     "forever": ("Навсегда", 800),
+    "test": ("Тест", 1),
 }
+
 
 
 def back_row(target: str) -> list[InlineKeyboardButton]:
