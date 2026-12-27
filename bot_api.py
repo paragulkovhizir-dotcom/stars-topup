@@ -1,96 +1,63 @@
 import asyncio
 import os
 from contextlib import asynccontextmanager
-
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.types import (
-    CallbackQuery,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    LabeledPrice,
-    Message,
-    PreCheckoutQuery,
+    CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup,
+    LabeledPrice, Message, PreCheckoutQuery,
 )
 from fastapi import FastAPI
-
 from db import credit_stars
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-OWNER_USERNAME = "@manage_omut"
-INVOICE_TIMEOUT_SECONDS = 300  # 5 минут
-
+OWNER = "@manage_omut"
+TIMEOUT = 300
 bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
+PENDING = {}
 
-PENDING_INVOICES: dict[tuple[int, str, str], tuple[int, asyncio.Task]] = {}
-
-WELCOME_TEXT = (
+WELCOME = (
     "⭕ <b>Добро пожаловать в официального бота OmutopDLC</b>\n\n"
     "🪄 Этот бот поможет тебе в приобретении лучшего DLC от Omutop!\n\n"
     "⬇️ Для управления ботом используйте кнопки в этом сообщении."
 )
-
-LINKS_TEXT = (
+LINKS = (
     "🔗 <b>Полезные ссылки</b>\n\n"
     "✔️ Здесь вы можете получить актуальные ссылки на официальные каналы связи Omutop:\n\n"
-    "• Новости: @OmutopDLC\n"
-    "• Бот: @OmutopDLCBot\n"
-    f"• Обратная связь: {OWNER_USERNAME}"
+    f"• Новости: @OmutopDLC\n• Бот: @OmutopDLCBot\n• Обратная связь: {OWNER}"
 )
-
-PLATFORM_SELECT_TEXT = "Выбери способ установки SO2:"
-
 PLATFORMS = {
-    "apk": {
-        "button": "APK Android - БЕЗ рут прав",
-        "title": "APK Android - БЕЗ рут прав",
-        "text": (
-            "<b>APK Android - БЕЗ рут прав</b>\n\n"
-            "🔥 Поддержка последней версии игры (1.2.0)\n\n"
-            "📱 Данный продукт поддерживает Android устройства версий 8-16\n\n"
-            "🦄 Без рут прав!\n\n"
-            "🔎 Функционал APK версии можно уточнить у менеджера\n\n"
-            "✅ Поддерживаются такие способы входа: Google, VK и Facebook — выбирай любой удобный!\n\n"
-            "⭐ Оплата только звёздами\n\n"
-            "Выберите срок подписки ниже ⬇️"
-        ),
-    },
-    "ipa": {
-        "button": "iPA iOS - на все iOS",
-        "title": "iPA iOS - на все iOS",
-        "text": (
-            "<b>iPA iOS - на все iOS</b>\n\n"
-            "🔥 Поддержка последней версии игры (1.2.0)\n\n"
-            "📱 Подходит для устройств iOS\n\n"
-            "🔎 Функционал iPA версии можно уточнить у менеджера\n\n"
-            "⭐ Оплата только звёздами\n\n"
-            "Выберите срок подписки ниже ⬇️"
-        ),
-    },
-    "pc": {
-        "button": "PC Emulator - БЕЗ рут прав",
-        "title": "PC Emulator - БЕЗ рут прав",
-        "text": (
-            "<b>PC Emulator - БЕЗ рут прав</b>\n\n"
-            "🔥 Версия SO2 для запуска через эмулятор на ПК\n\n"
-            "🦄 Без рут прав!\n\n"
-            "⭐ Оплата только звёздами\n\n"
-            "Выберите срок подписки ниже ⬇️"
-        ),
-    },
-    "root": {
-        "button": "Android - нужны рут права",
-        "title": "Android - нужны рут права",
-        "text": (
-            "<b>Android - нужны рут права</b>\n\n"
-            "🔥 Версия SO2 для Android-устройств с рут-правами\n\n"
-            "⭐ Оплата только звёздами\n\n"
-            "Выберите срок подписки ниже ⬇️"
-        ),
-    },
+    "apk": (
+        "APK Android - БЕЗ рут прав",
+        "<b>APK Android - БЕЗ рут прав</b>\n\n"
+        "🔥 Поддержка последней версии игры (1.2.0)\n"
+        "📱 Поддерживает Android версий 8-16\n🦄 Без рут прав!\n"
+        "🔎 Функционал APK версии можно уточнить у менеджера\n"
+        "✅ Вход: Google, VK и Facebook\n"
+        "⭐ Оплата только звёздами\n\nВыберите срок подписки ниже ⬇️",
+    ),
+    "ipa": (
+        "iPA iOS - на все iOS",
+        "<b>iPA iOS - на все iOS</b>\n\n"
+        "🔥 Поддержка последней версии игры (1.2.0)\n"
+        "📱 Подходит для устройств iOS\n"
+        "🔎 Функционал iPA версии можно уточнить у менеджера\n"
+        "⭐ Оплата только звёздами\n\nВыберите срок подписки ниже ⬇️",
+    ),
+    "pc": (
+        "PC Emulator - БЕЗ рут прав",
+        "<b>PC Emulator - БЕЗ рут прав</b>\n\n"
+        "🔥 Версия SO2 для запуска через эмулятор на ПК\n🦄 Без рут прав!\n"
+        "⭐ Оплата только звёздами\n\nВыберите срок подписки ниже ⬇️",
+    ),
+    "root": (
+        "Android - нужны рут права",
+        "<b>Android - нужны рут права</b>\n\n"
+        "🔥 Версия SO2 для Android-устройств с рут-правами\n"
+        "⭐ Оплата только звёздами\n\nВыберите срок подписки ниже ⬇️",
+    ),
 }
-
 TARIFFS = {
     "week": ("Неделя", 150),
     "month": ("Месяц", 350),
@@ -98,226 +65,135 @@ TARIFFS = {
     "forever": ("Навсегда", 800),
 }
 
-
-def back_row(target: str) -> list[InlineKeyboardButton]:
-    return [InlineKeyboardButton(text="⬅️ Назад", callback_data=target)]
-
-
-def main_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🔑 Приобрести ключ", callback_data="menu:platforms")],
-            [InlineKeyboardButton(text="🔗 Полезные ссылки", callback_data="menu:links")],
-        ]
-    )
-
-
-def links_keyboard() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[back_row("menu:home")])
-
-
-def platforms_keyboard() -> InlineKeyboardMarkup:
-    rows = [
-        [InlineKeyboardButton(text=info["button"], callback_data=f"plat:{code}")]
-        for code, info in PLATFORMS.items()
-    ]
-    rows.append(back_row("menu:home"))
+def kb(rows, back=None):
+    if back:
+        rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=back)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
+def main_kb():
+    return kb([
+        [InlineKeyboardButton(text="🔑 Приобрести ключ", callback_data="m:plat")],
+        [InlineKeyboardButton(text="🔗 Полезные ссылки", callback_data="m:links")],
+    ])
 
-def tariffs_keyboard(plat: str) -> InlineKeyboardMarkup:
-    rows = [
-        [
-            InlineKeyboardButton(
-                text=f"{stars} ⭐ | {label}",
-                callback_data=f"confirm:{plat}:{code}",
-            )
-        ]
-        for code, (label, stars) in TARIFFS.items()
-    ]
-    rows.append(back_row("menu:platforms"))
-    return InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-def confirm_keyboard(plat: str, code: str, stars: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=f"✅ Подтвердить оплату • {stars} ⭐",
-                    callback_data=f"invoice:{plat}:{code}",
-                )
-            ],
-            back_row(f"plat:{plat}"),
-        ]
-    )
-
-
-async def expire_invoice_after_timeout(
-    key: tuple[int, str, str],
-    chat_id: int,
-    message_id: int,
-) -> None:
-    try:
-        await asyncio.sleep(INVOICE_TIMEOUT_SECONDS)
-        current = PENDING_INVOICES.get(key)
-        if not current or current[0] != message_id:
-            return
-        PENDING_INVOICES.pop(key, None)
+async def drop_task(key, chat_id):
+    old = PENDING.pop(key, None)
+    if old:
+        old[1].cancel()
         try:
-            await bot.delete_message(chat_id=chat_id, message_id=message_id)
+            await bot.delete_message(chat_id=chat_id, message_id=old[0])
         except Exception:
             pass
+
+async def expire(key, chat_id, msg_id):
+    try:
+        await asyncio.sleep(TIMEOUT)
+        if PENDING.get(key, (None,))[0] == msg_id:
+            PENDING.pop(key, None)
+            try:
+                await bot.delete_message(chat_id=chat_id, message_id=msg_id)
+            except Exception:
+                pass
     except asyncio.CancelledError:
         pass
 
-
-async def show_screen(
-    call: CallbackQuery,
-    text: str,
-    reply_markup: InlineKeyboardMarkup,
-) -> None:
+async def show(call: CallbackQuery, text: str, markup):
     if call.message.text is not None:
-        await call.message.edit_text(
-            text,
-            reply_markup=reply_markup,
-            parse_mode="HTML",
-        )
+        await call.message.edit_text(text, reply_markup=markup, parse_mode="HTML")
     else:
-        await call.message.answer(
-            text,
-            reply_markup=reply_markup,
-            parse_mode="HTML",
-        )
+        await call.message.answer(text, reply_markup=markup, parse_mode="HTML")
     await call.answer()
 
-
 @dp.message(CommandStart())
-async def cmd_start(message: Message):
-    await message.answer(
-        WELCOME_TEXT,
-        reply_markup=main_keyboard(),
-        parse_mode="HTML",
+async def start(msg: Message):
+    await msg.answer(WELCOME, reply_markup=main_kb(), parse_mode="HTML")
+
+@dp.callback_query(F.data == "m:home")
+async def home(call: CallbackQuery):
+    await show(call, WELCOME, main_kb())
+
+@dp.callback_query(F.data == "m:links")
+async def links(call: CallbackQuery):
+    await show(call, LINKS, kb([], "m:home"))
+
+@dp.callback_query(F.data == "m:plat")
+async def plat_list(call: CallbackQuery):
+    rows = [[InlineKeyboardButton(text=v[0], callback_data=f"p:{k}")] for k, v in PLATFORMS.items()]
+    await show(call, "Выбери способ установки SO2:", kb(rows, "m:home"))
+
+@dp.callback_query(F.data.startswith("p:"))
+async def plat_view(call: CallbackQuery):
+    p = call.data[2:]
+    rows = [[InlineKeyboardButton(text=f"{s} ⭐ | {lbl}", callback_data=f"c:{p}:{c}")] for c, (lbl, s) in TARIFFS.items()]
+    await show(call, PLATFORMS[p][1], kb(rows, "m:plat"))
+
+@dp.callback_query(F.data.startswith("c:"))
+async def confirm(call: CallbackQuery):
+    _, p, c = call.data.split(":")
+    lbl, s = TARIFFS[c]
+    txt = (
+        f"🧾 <b>Подтверждение оплаты</b>\n\n• Товар: <b>{PLATFORMS[p][0]}</b>\n"
+        f"• Срок: <b>{lbl}</b>\n• К оплате: <b>{s} ⭐</b>\n"
+        "• Время на оплату: <b>5 минут</b> (после этого счёт сгорит)"
     )
+    rows = [[InlineKeyboardButton(text=f"✅ Подтвердить оплату • {s} ⭐", callback_data=f"i:{p}:{c}")]]
+    await show(call, txt, kb(rows, f"p:{p}"))
 
-
-@dp.callback_query(F.data == "menu:home")
-async def cb_home(call: CallbackQuery):
-    await show_screen(call, WELCOME_TEXT, main_keyboard())
-
-
-@dp.callback_query(F.data == "menu:links")
-async def cb_links(call: CallbackQuery):
-    await show_screen(call, LINKS_TEXT, links_keyboard())
-
-
-@dp.callback_query(F.data == "menu:platforms")
-async def cb_platforms(call: CallbackQuery):
-    await show_screen(call, PLATFORM_SELECT_TEXT, platforms_keyboard())
-
-
-@dp.callback_query(F.data.startswith("plat:"))
-async def cb_platform(call: CallbackQuery):
-    plat = call.data.split(":", 1)[1]
-    if plat not in PLATFORMS:
-        await call.answer("Раздел не найден", show_alert=True)
-        return
-    await show_screen(call, PLATFORMS[plat]["text"], tariffs_keyboard(plat))
-
-
-@dp.callback_query(F.data.startswith("confirm:"))
-async def cb_confirm(call: CallbackQuery):
-    _, plat, code = call.data.split(":", 2)
-    if plat not in PLATFORMS or code not in TARIFFS:
-        await call.answer("Тариф не найден", show_alert=True)
-        return
-    label, stars = TARIFFS[code]
-    text = (
-        "🧾 <b>Подтверждение оплаты</b>\n\n"
-        f"• Товар: <b>{PLATFORMS[plat]['title']}</b>\n"
-        f"• Срок подписки: <b>{label}</b>\n"
-        f"• К оплате: <b>{stars} ⭐</b>\n"
-        "• Время на оплату: <b>5 минут</b> (после этого счёт сгорит)\n\n"
-        "Нажми кнопку ниже, чтобы открыть счёт в Telegram Stars."
-    )
-    await show_screen(call, text, confirm_keyboard(plat, code, stars))
-
-
-@dp.callback_query(F.data.startswith("invoice:"))
-async def cb_invoice(call: CallbackQuery):
-    _, plat, code = call.data.split(":", 2)
-    if plat not in PLATFORMS or code not in TARIFFS:
-        await call.answer("Тариф не найден", show_alert=True)
-        return
-
-    user_id = call.from_user.id
-    key = (user_id, plat, code)
-    old = PENDING_INVOICES.pop(key, None)
-    if old:
-        old_msg_id, old_task = old
-        old_task.cancel()
-        try:
-            await bot.delete_message(chat_id=call.message.chat.id, message_id=old_msg_id)
-        except Exception:
-            pass
-
-    label, stars = TARIFFS[code]
-    pay_kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=f"Оплатить {stars} ⭐", pay=True)]
-        ]
-    )
-    invoice_msg = await call.message.answer_invoice(
-        title=f"OmutopDLC — {label}",
-        description=(
-            f"{PLATFORMS[plat]['title']} • подписка «{label}» за {stars} Stars. "
-            "Счёт действует 5 минут."
-        ),
-        payload=f"order:{user_id}:{plat}:{code}",
+@dp.callback_query(F.data.startswith("i:"))
+async def send_inv(call: CallbackQuery):
+    _, p, c = call.data.split(":")
+    uid, key = call.from_user.id, (call.from_user.id, p, c)
+    await drop_task(key, call.message.chat.id)
+    lbl, s = TARIFFS[c]
+    m = await call.message.answer_invoice(
+        title=f"OmutopDLC — {lbl}",
+        description=f"{PLATFORMS[p][0]} • {lbl} за {s} Stars. Действует 5 минут.",
+        payload=f"ord:{uid}:{p}:{c}",
         provider_token="",
         currency="XTR",
-        prices=[LabeledPrice(label=label, amount=stars)],
-        reply_markup=pay_kb,
+        prices=[LabeledPrice(label=lbl, amount=s)],
+        reply_markup=kb([[InlineKeyboardButton(text=f"Оплатить {s} ⭐", pay=True)]]),
     )
-    task = asyncio.create_task(
-        expire_invoice_after_timeout(key, call.message.chat.id, invoice_msg.message_id)
-    )
-    PENDING_INVOICES[key] = (invoice_msg.message_id, task)
-    await call.answer("Счёт создан — на оплату 5 минут")
-
+    PENDING[key] = (m.message_id, asyncio.create_task(expire(key, call.message.chat.id, m.message_id)))
+    await call.answer("На оплату 5 минут")
 
 @dp.pre_checkout_query()
-async def on_pre_checkout(query: PreCheckoutQuery):
-    parts = query.invoice_payload.split(":")
-    if len(parts) == 4 and parts[0] == "order":
-        _, user_id_str, plat, code = parts
-        key = (int(user_id_str), plat, code)
-        if key not in PENDING_INVOICES:
-            await query.answer(
-                ok=False,
-                error_message="Время на оплату (5 минут) истекло. Создайте новый счёт.",
-            )
-            return
-    await query.answer(ok=True)
-
+async def pre_check(q: PreCheckoutQuery):
+    parts = q.invoice_payload.split(":")
+    if len(parts) == 4 and (int(parts[1]), parts[2], parts[3]) not in PENDING:
+        await q.answer(ok=False, error_message="Время на оплату (5 минут) истекло.")
+        return
+    await q.answer(ok=True)
 
 @dp.message(F.successful_payment)
-async def on_paid(message: Message):
-    pay = message.successful_payment
+async def paid(msg: Message):
+    pay = msg.successful_payment
     if pay.currency != "XTR":
         return
-
-    parts = pay.invoice_payload.split(":")
-    if len(parts) != 4 or parts[0] != "order":
+    _, uid, p, c = pay.invoice_payload.split(":")
+    await drop_task((int(uid), p, c), msg.chat.id)
+    lbl, s = TARIFFS[c]
+    if not credit_stars(int(uid), s, pay.telegram_payment_charge_id):
         return
+    txt = (
+        f"✅ <b>Оплата товара прошла успешно!</b>\n\n• Товар: <b>{PLATFORMS[p][0]}</b>\n"
+        f"• Срок: <b>{lbl}</b>\n• Оплачено: <b>{s} ⭐</b>\n\n"
+        f"📩 Для получения ключа и файлов напиши: {OWNER}"
+    )
+    await msg.answer(txt, reply_markup=main_kb(), parse_mode="HTML")
 
-    _, user_id_str, plat, code = parts
-    if plat not in PLATFORMS or code not in TARIFFS:
-        return
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await bot.delete_webhook(drop_pending_updates=False)
+    t = asyncio.create_task(dp.start_polling(bot, handle_signals=False, allowed_updates=["message", "callback_query", "pre_checkout_query"]))
+    yield
+    for _, pt in PENDING.values():
+        pt.cancel()
+    t.cancel()
+    await bot.session.close()
 
-    key = (int(user_id_str), plat, code)
-    pending = PENDING_INVOICES.pop(key, None)
-    if pending:
-        inv_msg_id, inv_task = pending
-        inv_task.cancel()
-        try:
+app = FastAPI(lifespan=lifespan)
+
+@app.get("/")
+async def health():
+    return {"status": "ok"}
