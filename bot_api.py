@@ -1,5 +1,6 @@
 import asyncio, os, sqlite3
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Message, PreCheckoutQuery
@@ -7,6 +8,7 @@ from fastapi import FastAPI
 from db import credit_stars
 from texts import PLATS, TAR, TIMEOUT, TX
 
+MSK = timezone(timedelta(hours=3))
 bot, dp, PENDING = Bot(os.environ["BOT_TOKEN"]), Dispatcher(), {}
 DB = sqlite3.connect("payments.db", check_same_thread=False)
 DB.execute("CREATE TABLE IF NOT EXISTS prefs (uid INTEGER PRIMARY KEY, lang TEXT DEFAULT 'ru')")
@@ -27,6 +29,9 @@ def add_order(uid, p, c, s):
 
 def lbl(c, l):
     return TAR[c][0 if l == "ru" else 1]
+
+def until_msk():
+    return (datetime.now(MSK) + timedelta(seconds=TIMEOUT)).strftime("%H:%M:%S")
 
 def kb(rows, l, back=None):
     if back:
@@ -104,15 +109,15 @@ async def actions(call: CallbackQuery):
         await show(call, PLATS[p][l][1], kb([[InlineKeyboardButton(text=f"{v[2]} ⭐ | {lbl(c, l)}", callback_data=f"c:{p}:{c}")] for c, v in TAR.items()], l, "m:plat"))
     elif parts[0] == "c":
         _, p, c = parts
-        s, lb = TAR[c][2], lbl(c, l)
-        await show(call, TX[l]["conf"].format(p=PLATS[p][l][0], lb=lb, s=s), kb([[InlineKeyboardButton(text=TX[l]["cb"].format(s=s), callback_data=f"i:{p}:{c}")]], l, f"p:{p}"))
+        s, lb, until = TAR[c][2], lbl(c, l), until_msk()
+        await show(call, TX[l]["conf"].format(p=PLATS[p][l][0], lb=lb, s=s, until=until), kb([[InlineKeyboardButton(text=TX[l]["cb"].format(s=s), callback_data=f"i:{p}:{c}")]], l, f"p:{p}"))
     elif parts[0] == "i":
         _, p, c = parts
-        key, s, lb = (uid, p, c), TAR[c][2], lbl(c, l)
+        key, s, lb, until = (uid, p, c), TAR[c][2], lbl(c, l), until_msk()
         await drop(key, call.message.chat.id)
-        m = await call.message.answer_invoice(title=f"OmutopDLC — {lb}", description=f"{PLATS[p][l][0]} • {lb} • {s} Stars", payload=f"ord:{uid}:{p}:{c}", provider_token="", currency="XTR", prices=[LabeledPrice(label=lb, amount=s)], reply_markup=kb([[InlineKeyboardButton(text=TX[l]["pb"].format(s=s), pay=True)]], l))
+        m = await call.message.answer_invoice(title=f"OmutopDLC — {lb}", description=TX[l]["inv_desc"].format(p=PLATS[p][l][0], lb=lb, s=s, until=until), payload=f"ord:{uid}:{p}:{c}", provider_token="", currency="XTR", prices=[LabeledPrice(label=lb, amount=s)], reply_markup=kb([[InlineKeyboardButton(text=TX[l]["pb"].format(s=s), pay=True)]], l))
         PENDING[key] = (m.message_id, asyncio.create_task(exp_job(key, call.message.chat.id, m.message_id)))
-        await call.answer(TX[l]["note"])
+        await call.answer(TX[l]["note"].format(until=until))
 
 @dp.pre_checkout_query()
 async def pre_check(q: PreCheckoutQuery):
