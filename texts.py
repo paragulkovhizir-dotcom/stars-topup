@@ -17,9 +17,17 @@ TX = {
         "hh": "🛍 <b>Мои покупки</b>\n\n",
         "cb": "✅ Подтвердить оплату • {s} ⭐",
         "pb": "Оплатить {s} ⭐",
-        "note": "На оплату 5 минут",
-        "exp": "Время на оплату (5 минут) истекло.",
-        "conf": "🧾 <b>Подтверждение оплаты</b>\n\n• Товар: <b>{p}</b>\n• Срок: <b>{lb}</b>\n• К оплате: <b>{s} ⭐</b>\n• Время: <b>5 минут</b>",
+        "note": "Счёт действует 5 минут (до {until} МСК)",
+        "exp": "Время на оплату (5 минут) истекло, счёт сгорел.",
+        "inv_desc": "{p} • {lb} • {s} Stars. Действует 5 минут (до {until} МСК), после чего сгорит.",
+        "conf": (
+            "🧾 <b>Подтверждение оплаты</b>\n\n"
+            "• Товар: <b>{p}</b>\n"
+            "• Срок: <b>{lb}</b>\n"
+            "• К оплате: <b>{s} ⭐</b>\n"
+            "• Срок действия счёта: <b>5 минут</b> (ориентировочно до <b>{until} МСК</b>)\n"
+            "• Если не оплатить за это время, счёт автоматически сгорит и удалится."
+        ),
         "paid": f"✅ <b>Оплата товара прошла успешно!</b>\n\n• Товар: <b>{{p}}</b>\n• Срок: <b>{{lb}}</b>\n• Оплачено: <b>{{s}} ⭐</b>\n\n📩 Для получения ключа и файлов напиши: {OWNER}",
     },
     "en": {
@@ -37,9 +45,17 @@ TX = {
         "hh": "🛍 <b>My purchases</b>\n\n",
         "cb": "✅ Confirm payment • {s} ⭐",
         "pb": "Pay {s} ⭐",
-        "note": "5 minutes to pay",
-        "exp": "Payment time (5 minutes) expired.",
-        "conf": "🧾 <b>Payment confirmation</b>\n\n• Product: <b>{p}</b>\n• Plan: <b>{lb}</b>\n• Total: <b>{s} ⭐</b>\n• Time: <b>5 minutes</b>",
+        "note": "Valid for 5 min (until {until} MSK)",
+        "exp": "Payment time (5 minutes) expired, invoice cancelled.",
+        "inv_desc": "{p} • {lb} • {s} Stars. Valid for 5 minutes (until {until} MSK), then expires.",
+        "conf": (
+            "🧾 <b>Payment confirmation</b>\n\n"
+            "• Product: <b>{p}</b>\n"
+            "• Plan: <b>{lb}</b>\n"
+            "• Total: <b>{s} ⭐</b>\n"
+            "• Invoice validity: <b>5 minutes</b> (approx. until <b>{until} MSK</b>)\n"
+            "• If unpaid in time, the invoice expires and is deleted automatically."
+        ),
         "paid": f"✅ <b>Payment completed!</b>\n\n• Product: <b>{{p}}</b>\n• Plan: <b>{{lb}}</b>\n• Paid: <b>{{s}} ⭐</b>\n\n📩 Contact for key & files: {OWNER}",
     },
 }
