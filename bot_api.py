@@ -111,28 +111,17 @@ async def actions(call: CallbackQuery):
         _, p, c = parts
         s, lb, until = TAR[c][2], lbl(c, l), until_msk()
         await show(call, TX[l]["conf"].format(p=PLATS[p][l][0], lb=lb, s=s, until=until), kb([[InlineKeyboardButton(text=TX[l]["cb"].format(s=s), callback_data=f"i:{p}:{c}")]], l, f"p:{p}"))
-        elif parts[0] == "i":
+    elif parts[0] == "i":
         await call.answer()
         _, p, c = parts
         key, s, lb, until = (uid, p, c), TAR[c][2], lbl(c, l), until_msk()
         await drop(key, call.message.chat.id)
-        desc_tpl = TX[l].get("inv_desc", "{p} • {lb} • {s} Stars ({until} MSK)")
-        desc = desc_tpl.format(p=PLATS[p][l][0], lb=lb, s=s, until=until)[:255]
+        desc = TX[l].get("inv_desc", "{p} • {lb} • {s} Stars ({until} MSK)").format(p=PLATS[p][l][0], lb=lb, s=s, until=until)[:255]
         try:
-            m = await call.message.answer_invoice(
-                title=f"OmutopDLC — {lb}",
-                description=desc,
-                payload=f"ord:{uid}:{p}:{c}",
-                provider_token="",
-                currency="XTR",
-                prices=[LabeledPrice(label=lb, amount=s)],
-                reply_markup=kb([[InlineKeyboardButton(text=TX[l]["pb"].format(s=s), pay=True)]], l),
-            )
+            m = await call.message.answer_invoice(title=f"OmutopDLC — {lb}", description=desc, payload=f"ord:{uid}:{p}:{c}", provider_token="", currency="XTR", prices=[LabeledPrice(label=lb, amount=s)], reply_markup=kb([[InlineKeyboardButton(text=TX[l]["pb"].format(s=s), pay=True)]], l))
             PENDING[key] = (m.message_id, asyncio.create_task(exp_job(key, call.message.chat.id, m.message_id)))
         except Exception as e:
             await call.message.answer(f"Ошибка счёта: <code>{e}</code>", parse_mode="HTML")
-
-    
 
 @dp.pre_checkout_query()
 async def pre_check(q: PreCheckoutQuery):
